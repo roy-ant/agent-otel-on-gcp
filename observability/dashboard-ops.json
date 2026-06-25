@@ -1,0 +1,140 @@
+{
+  "displayName": "Claude Agent — Usage & Performance",
+  "labels": {"claude-agent-demo": ""},
+  "mosaicLayout": {
+    "columns": 48,
+    "tiles": [
+      {
+        "xPos": 0, "yPos": 0, "width": 12, "height": 10,
+        "widget": {
+          "title": "Spend — selected range (USD)",
+          "scorecard": {
+            "timeSeriesQuery": {"prometheusQuery": "sum(increase(claude_code_cost_usage_USD_total[${__interval}]))", "outputFullDuration": true},
+            "sparkChartView": {"sparkChartType": "SPARK_LINE"}
+          }
+        }
+      },
+      {
+        "xPos": 12, "yPos": 0, "width": 12, "height": 10,
+        "widget": {
+          "title": "Tokens — selected range",
+          "scorecard": {
+            "timeSeriesQuery": {"prometheusQuery": "sum(increase(claude_code_token_usage_tokens_total[${__interval}]))", "outputFullDuration": true},
+            "sparkChartView": {"sparkChartType": "SPARK_LINE"}
+          }
+        }
+      },
+      {
+        "xPos": 24, "yPos": 0, "width": 12, "height": 10,
+        "widget": {
+          "title": "Sessions — selected range",
+          "scorecard": {
+            "timeSeriesQuery": {"prometheusQuery": "sum(increase(claude_code_session_count_total[${__interval}]))", "outputFullDuration": true},
+            "sparkChartView": {"sparkChartType": "SPARK_BAR"}
+          }
+        }
+      },
+      {
+        "xPos": 36, "yPos": 0, "width": 12, "height": 10,
+        "widget": {
+          "title": "p95 turn latency — selected range (ms)",
+          "scorecard": {
+            "timeSeriesQuery": {"prometheusQuery": "histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_name=\"claude_code.interaction\"}[${__interval}])))", "outputFullDuration": true},
+            "gaugeView": {"lowerBound": 0.0, "upperBound": 120000.0},
+            "thresholds": [
+              {"value": 30000.0, "color": "YELLOW", "direction": "ABOVE"},
+              {"value": 60000.0, "color": "RED", "direction": "ABOVE"}
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 0, "yPos": 10, "width": 16, "height": 16,
+        "widget": {
+          "title": "Cost (USD/h) by model",
+          "xyChart": {"dataSets": [{"plotType": "STACKED_BAR",
+            "timeSeriesQuery": {"prometheusQuery": "sum by (model) (increase(claude_code_cost_usage_USD_total[1h]))"}}]}
+        }
+      },
+      {
+        "xPos": 16, "yPos": 10, "width": 16, "height": 16,
+        "widget": {
+          "title": "Cost (USD/h) by GCP user (top 10)",
+          "xyChart": {"dataSets": [{"plotType": "STACKED_BAR",
+            "timeSeriesQuery": {"prometheusQuery": "topk(10, sum by (gcp_user) (increase(claude_code_cost_usage_USD_total[1h])))"}}]}
+        }
+      },
+      {
+        "xPos": 32, "yPos": 10, "width": 16, "height": 16,
+        "widget": {
+          "title": "Cost (USD/h) by service",
+          "xyChart": {"dataSets": [{"plotType": "STACKED_BAR",
+            "timeSeriesQuery": {"prometheusQuery": "sum by (job) (increase(claude_code_cost_usage_USD_total[1h]))"}}]}
+        }
+      },
+      {
+        "xPos": 0, "yPos": 26, "width": 24, "height": 16,
+        "widget": {
+          "title": "Token usage by type",
+          "xyChart": {"dataSets": [{"plotType": "STACKED_AREA",
+            "timeSeriesQuery": {"prometheusQuery": "sum by (type) (rate(claude_code_token_usage_tokens_total[5m]))"}}]}
+        }
+      },
+      {
+        "xPos": 24, "yPos": 26, "width": 24, "height": 16,
+        "widget": {
+          "title": "LLM request latency p50 / p95 (ms)",
+          "xyChart": {"dataSets": [
+            {"plotType": "LINE", "legendTemplate": "p50",
+             "timeSeriesQuery": {"prometheusQuery": "histogram_quantile(0.50, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_name=\"claude_code.llm_request\"}[5m])))"}},
+            {"plotType": "LINE", "legendTemplate": "p95",
+             "timeSeriesQuery": {"prometheusQuery": "histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_name=\"claude_code.llm_request\"}[5m])))"}}
+          ]}
+        }
+      },
+      {
+        "xPos": 0, "yPos": 42, "width": 24, "height": 16,
+        "widget": {
+          "title": "Tool calls by tool",
+          "xyChart": {"dataSets": [{"plotType": "STACKED_BAR",
+            "timeSeriesQuery": {"prometheusQuery": "sum by (tool) (increase(guardrail_decisions_total[5m]))"}}]}
+        }
+      },
+      {
+        "xPos": 24, "yPos": 42, "width": 24, "height": 16,
+        "widget": {
+          "title": "Sessions started /h",
+          "xyChart": {"dataSets": [{"plotType": "LINE",
+            "timeSeriesQuery": {"prometheusQuery": "sum(increase(claude_code_session_count_total[1h]))"}}]}
+        }
+      },
+      {
+        "xPos": 0, "yPos": 58, "width": 48, "height": 18,
+        "widget": {
+          "title": "Cost & tokens by GCP user (Log Analytics — follows dashboard time range)",
+          "timeSeriesTable": {
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "opsAnalyticsQuery": {
+                    "sql": "SELECT\n  JSON_VALUE(labels.gcp_user) AS user,\n  COUNT(*) AS api_requests,\n  ROUND(SUM(CAST(JSON_VALUE(labels.cost_usd) AS FLOAT64)), 4) AS cost_usd,\n  SUM(CAST(JSON_VALUE(labels.input_tokens) AS INT64)) AS input_tokens,\n  SUM(CAST(JSON_VALUE(labels.output_tokens) AS INT64)) AS output_tokens,\n  SUM(CAST(JSON_VALUE(labels.cache_creation_tokens) AS INT64)) AS cache_write_tokens,\n  SUM(CAST(JSON_VALUE(labels.cache_read_tokens) AS INT64)) AS cache_read_tokens\nFROM `${PROJECT_ID}.global._Default._AllLogs`\nWHERE log_name = \"projects/${PROJECT_ID}/logs/claude-agent-otel\"\n  AND text_payload = \"claude_code.api_request\"\nGROUP BY user\nORDER BY cost_usd DESC"
+                  },
+                  "outputFullDuration": true
+                }
+              }
+            ],
+            "columnSettings": [
+              { "column": "user", "visible": true },
+              { "column": "api_requests", "visible": true },
+              { "column": "cost_usd", "visible": true },
+              { "column": "input_tokens", "visible": true },
+              { "column": "output_tokens", "visible": true },
+              { "column": "cache_write_tokens", "visible": true },
+              { "column": "cache_read_tokens", "visible": true }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

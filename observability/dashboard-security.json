@@ -1,0 +1,169 @@
+{
+  "displayName": "Claude Agent — Security & Audit",
+  "labels": {
+    "claude-agent-demo": ""
+  },
+  "mosaicLayout": {
+    "columns": 48,
+    "tiles": [
+      {
+        "xPos": 0,
+        "yPos": 0,
+        "width": 16,
+        "height": 16,
+        "widget": {
+          "title": "Guardrail decisions (allow vs deny)",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "STACKED_BAR",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "sum by (decision) (increase(guardrail_decisions_total[5m]))"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 16,
+        "yPos": 0,
+        "width": 16,
+        "height": 16,
+        "widget": {
+          "title": "Denies by tool",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "LINE",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "sum by (tool) (increase(guardrail_decisions_total{decision=\"deny\"}[5m]))"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 32,
+        "yPos": 0,
+        "width": 16,
+        "height": 16,
+        "widget": {
+          "title": "Deny ratio (%)",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "LINE",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "100 * sum(increase(guardrail_decisions_total{decision=\"deny\"}[15m])) / sum(increase(guardrail_decisions_total[15m]))"
+                }
+              }
+            ],
+            "thresholds": [
+              {
+                "value": 10.0
+              },
+              {
+                "value": 25.0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 0,
+        "yPos": 16,
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Agent API error rate (/5m)",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "LINE",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "sum(rate(traces_span_metrics_calls_total{span_name=\"claude_code.llm_request\",status_code=\"STATUS_CODE_ERROR\"}[5m]))"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 24,
+        "yPos": 16,
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Recent guardrail DENIES (log tail)",
+          "logsPanel": {
+            "filter": "logName=\"projects/${PROJECT_ID}/logs/claude-agent-otel\" textPayload=\"claude_code.tool_decision\" labels.decision=\"reject\"",
+            "resourceNames": [
+              "projects/${PROJECT_ID}"
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 0,
+        "yPos": 32,
+        "width": 24,
+        "height": 18,
+        "widget": {
+          "title": "Tool decisions — allowed/denied and by what",
+          "timeSeriesTable": {
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "opsAnalyticsQuery": {
+                    "sql": "SELECT\n  timestamp,\n  JSON_VALUE(labels.tool_name) AS tool_name,\n  JSON_VALUE(labels.decision) AS decision,\n  JSON_VALUE(labels.source) AS source,\n  JSON_VALUE(labels.tool_use_id) AS tool_use_id,\n  JSON_VALUE(labels[\"session.id\"]) AS session_id\nFROM `${PROJECT_ID}.global._Default._AllLogs`\nWHERE log_name = \"projects/${PROJECT_ID}/logs/claude-agent-otel\"\n  AND text_payload = \"claude_code.tool_decision\"\nORDER BY timestamp DESC\nLIMIT 200"
+                  },
+                  "outputFullDuration": true
+                }
+              }
+            ],
+            "columnSettings": [
+              { "column": "timestamp", "visible": true },
+              { "column": "tool_name", "visible": true },
+              { "column": "decision", "visible": true },
+              { "column": "source", "visible": true },
+              { "column": "tool_use_id", "visible": true },
+              { "column": "session_id", "visible": true }
+            ]
+          }
+        }
+      },
+      {
+        "xPos": 24,
+        "yPos": 32,
+        "width": 24,
+        "height": 18,
+        "widget": {
+          "title": "Commands run & files touched (needs OTEL_LOG_TOOL_DETAILS=1)",
+          "timeSeriesTable": {
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "opsAnalyticsQuery": {
+                    "sql": "SELECT\n  timestamp,\n  JSON_VALUE(labels.tool_name) AS tool_name,\n  JSON_VALUE(labels.tool_input) AS tool_input,\n  JSON_VALUE(labels.success) AS success,\n  JSON_VALUE(labels.duration_ms) AS duration_ms,\n  JSON_VALUE(labels.tool_use_id) AS tool_use_id,\n  JSON_VALUE(labels[\"session.id\"]) AS session_id\nFROM `${PROJECT_ID}.global._Default._AllLogs`\nWHERE log_name = \"projects/${PROJECT_ID}/logs/claude-agent-otel\"\n  AND text_payload = \"claude_code.tool_result\"\n  AND JSON_VALUE(labels.tool_name) IN (\"Bash\", \"Write\", \"Edit\", \"Read\")\nORDER BY timestamp DESC\nLIMIT 200"
+                  },
+                  "outputFullDuration": true
+                }
+              }
+            ],
+            "columnSettings": [
+              { "column": "timestamp", "visible": true },
+              { "column": "tool_name", "visible": true },
+              { "column": "tool_input", "visible": true },
+              { "column": "success", "visible": true },
+              { "column": "duration_ms", "visible": true },
+              { "column": "tool_use_id", "visible": true },
+              { "column": "session_id", "visible": true }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

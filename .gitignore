@@ -1,0 +1,7 @@
+.env
+.envrc
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/terraform.tfstate*
+agent/node_modules/
+agent/dist/

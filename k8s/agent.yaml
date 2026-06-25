@@ -1,0 +1,146 @@
+# Resume-agent deployment. ${IMAGE}, ${ANTHROPIC_API_KEY_B64} and ${PROJECT_ID}
+# are injected by scripts/deploy.sh via envsubst.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: resume-agent
+  namespace: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: anthropic-api-key
+  namespace: default
+type: Opaque
+data:
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY_B64}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resume-agent
+  namespace: default
+  labels:
+    app.kubernetes.io/name: resume-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: resume-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: resume-agent
+    spec:
+      serviceAccountName: resume-agent
+      containers:
+        - name: agent
+          image: ${IMAGE}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # --- Model backend: Claude on Vertex AI (default) ----------------
+            # Auth is Workload Identity → ADC (no API key). The resume-agent
+            # KSA is bound to roles/aiplatform.user in terraform/iam.tf.
+            # NOTE: WebSearch routes to Google Search grounding on Vertex; it
+            # may be blocked by org policy (see README § Vertex).
+            - name: CLAUDE_CODE_USE_VERTEX
+              value: "1"
+            - name: CLOUD_ML_REGION
+              value: "global"
+            - name: ANTHROPIC_VERTEX_PROJECT_ID
+              value: "${PROJECT_ID}"
+            - name: ANTHROPIC_MODEL
+              value: "claude-sonnet-4-6"
+            # --- Model backend: Anthropic first-party API (opt-in) -----------
+            # To switch, uncomment ANTHROPIC_API_KEY below and comment out the
+            # Vertex block above. WebSearch (Anthropic server-side tool) works
+            # natively. deploy.sh creates the Secret either way (harmless if
+            # unused).
+            # - name: ANTHROPIC_API_KEY
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: anthropic-api-key
+            #       key: ANTHROPIC_API_KEY
+            - name: CLAUDE_MODEL
+              value: claude-sonnet-4-6
+            - name: AGENT_WORKSPACE
+              value: /tmp/agent-workspace
+            # --- Guardrails: Model Armor integration stub --------------------
+            # Leave empty to skip. Set to a Model Armor sanitize endpoint and
+            # the PreToolUse hook will consult it (fail-closed) for every call.
+            - name: MODEL_ARMOR_ENDPOINT
+              value: ""
+            # --- OpenTelemetry: enable and point at the in-cluster collector ---
+            - name: CLAUDE_CODE_ENABLE_TELEMETRY
+              value: "1"
+            - name: CLAUDE_CODE_ENHANCED_TELEMETRY_BETA
+              value: "1"
+            # Keep user.account_uuid / user.account_id on metrics + events
+            # (default on). Empty under Vertex (the default backend), but
+            # populated if you switch to the first-party API key below — the 1P
+            # analogue of the gcp_user attribute used on the local-dev path.
+            - name: OTEL_METRICS_INCLUDE_ACCOUNT_UUID
+              value: "true"
+            # Detailed beta tracing: adds claude_code.hook spans (one per hook
+            # execution, with hook_event/num_blocking/duration_ms attrs) and
+            # subagent span nesting. BETA_TRACING_ENDPOINT is an OTLP/HTTP
+            # base URL — the CLI appends /v1/traces and /v1/logs — so it
+            # matches OTEL_EXPORTER_OTLP_ENDPOINT below.
+            - name: ENABLE_BETA_TRACING_DETAILED
+              value: "1"
+            - name: BETA_TRACING_ENDPOINT
+              value: http://opentelemetry-collector.opentelemetry.svc.cluster.local:4318
+            # Adds tool input arguments (file paths, shell commands, search
+            # patterns) to claude_code.tool_result events and claude_code.tool
+            # spans. Structural only — full I/O bodies need OTEL_LOG_TOOL_CONTENT.
+            - name: OTEL_LOG_TOOL_DETAILS
+              value: "1"
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_LOGS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://opentelemetry-collector.opentelemetry.svc.cluster.local:4318
+            - name: OTEL_SERVICE_NAME
+              value: resume-agent
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: deployment.environment=demo,service.version=0.1.0,cost_center=demo,team=example
+            # Short export intervals so traces land quickly during the demo.
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "10000"
+            - name: OTEL_LOGS_EXPORT_INTERVAL
+              value: "2000"
+            - name: OTEL_TRACES_EXPORT_INTERVAL
+              value: "2000"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resume-agent
+  namespace: default
+spec:
+  selector:
+    app.kubernetes.io/name: resume-agent
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
